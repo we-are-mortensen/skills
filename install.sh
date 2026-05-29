@@ -283,12 +283,15 @@ else
 
     PICKED=()
     for ((i=0; i<n; i++)); do
-      [ "${sel[i]}" -eq 1 ] && PICKED+=("${options[i]}")
+      if [ "${sel[i]}" -eq 1 ]; then
+        PICKED+=("${options[i]}")
+      fi
     done
+    return 0
   }
 
   multi_select "${AVAILABLE[@]}"
-  SELECTED=("${PICKED[@]}")
+  SELECTED=(${PICKED[@]+"${PICKED[@]}"})
 fi
 
 # Dedupe while preserving order
