@@ -267,7 +267,7 @@ else
           err "Cancelled."
           exit 130
           ;;
-        '')
+        ''|$'\n'|$'\r')
           # Enter — confirm. If nothing was toggled, pick the highlighted row.
           if [ "$count" -eq 0 ]; then
             sel[cursor]=1
