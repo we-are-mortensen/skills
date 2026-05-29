@@ -9,6 +9,11 @@
     "bin",
     "install.sh",
     "mortensen-design",
+    "basics-blocks",
+    "basics-models",
+    "basics-acf",
+    "basics-admin",
+    "basics-frontend",
     "README.md"
   ],
   "engines": {

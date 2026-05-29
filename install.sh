@@ -109,7 +109,11 @@ if ! git clone --depth 1 --quiet "$REPO_URL" "$TMP_DIR/repo" 2>/dev/null; then
 fi
 
 # Discover skills: any top-level directory containing a SKILL.md
-mapfile -t AVAILABLE < <(
+# (portable replacement for `mapfile`, which doesn't exist in bash 3.2 / macOS)
+AVAILABLE=()
+while IFS= read -r line; do
+  [ -n "$line" ] && AVAILABLE+=("$line")
+done < <(
   find "$TMP_DIR/repo" -mindepth 2 -maxdepth 2 -name SKILL.md -print0 \
     | xargs -0 -n1 dirname \
     | xargs -n1 basename \

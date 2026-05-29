@@ -7,6 +7,11 @@ Colección oficial de **Agent Skills** de [Mortensen](https://mortensen.cat) par
 | Skill | Descripción |
 |---|---|
 | [`mortensen-design`](./mortensen-design) | Workflow designer-first para wireframes lo-fi y componentes hi-fi en proyectos Astro o Vite+HTML. |
+| [`basics-blocks`](./basics-blocks) | Workflow para crear Gutenberg blocks (AbstractBlock + ACF Composer) en proyectos del boilerplate `basics`. |
+| [`basics-models`](./basics-models) | Workflow para CPTs, taxonomías y Archive Pages en proyectos del boilerplate `basics`. |
+| [`basics-acf`](./basics-acf) | Workflow para field groups ACF, options pages y patrón de bloques globales en `basics`. |
+| [`basics-admin`](./basics-admin) | Admin tweaks, hooks, View Composers, REST API, comandos WP-CLI y SMTP/email en `basics`. |
+| [`basics-frontend`](./basics-frontend) | Tailwind v4, Vite, JS, Blade atomic components, menu walkers y Alpine en `basics`. |
 
 ---
 
