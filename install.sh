@@ -292,15 +292,16 @@ else
 fi
 
 # Dedupe while preserving order
+# Dedupe — use ${arr[@]+...} guard so empty-array expansion doesn't trip set -u on bash 3.2.
 DEDUP=()
 for s in "${SELECTED[@]}"; do
   already=0
-  for d in "${DEDUP[@]}"; do
+  for d in ${DEDUP[@]+"${DEDUP[@]}"}; do
     if [ "$d" = "$s" ]; then already=1; break; fi
   done
   [ "$already" -eq 0 ] && DEDUP+=("$s")
 done
-SELECTED=("${DEDUP[@]}")
+SELECTED=(${DEDUP[@]+"${DEDUP[@]}"})
 
 # Validate every selected name
 for s in "${SELECTED[@]}"; do
