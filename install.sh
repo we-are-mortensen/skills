@@ -95,10 +95,21 @@ confirm() {
 # ---------------------------------------------------------------------------
 # Banner
 # ---------------------------------------------------------------------------
-say ""
-printf "${BOLD}Mortensen Skills${RESET} installer\n"
-printf "${DIM}https://github.com/we-are-mortensen/skills${RESET}\n"
-say ""
+print_banner() {
+  local out=/dev/stdout
+  [ -e /dev/tty ] && out=/dev/tty
+  printf '\n' > "$out"
+  printf "${BOLD}${BLUE}" > "$out"
+  cat > "$out" <<'BANNER'
+   __  __  ___  ___  _____ ___  _  _ ___ ___ _  _
+  |  \/  |/ _ \| _ \|_   _| __|| \| / __| __| \| |
+  | |\/| | (_) |   /  | | | _| | .` \__ \ _|| .` |
+  |_|  |_|\___/|_|_\  |_| |___||_|\_|___/___|_|\_|
+BANNER
+  printf "${RESET}${DIM}              S  K  I  L  L  S${RESET}\n" > "$out"
+  printf "${DIM}    https://github.com/we-are-mortensen/skills${RESET}\n\n" > "$out"
+}
+print_banner
 
 # ---------------------------------------------------------------------------
 # 1. Clone repo (shallow) so we can list skills and copy them
@@ -129,14 +140,9 @@ fi
 # ---------------------------------------------------------------------------
 # 2. Pick the skill(s)
 # ---------------------------------------------------------------------------
-# Supports:
-#   - one or more skill names as positional args: bash install.sh basics-blocks basics-acf
-#   - interactive picker accepting:
-#       * "all"                  → install every available skill
-#       * "1,3,5" or "1 3 5"     → install those by index
-#       * "1-3"                  → range
-#       * "basics-blocks ..."    → install by name(s)
-#       * single number/name     → install just that one
+# Two paths:
+#   - positional args (non-interactive): bash install.sh basics-blocks basics-acf
+#   - interactive: arrow-key multi-select with [space] toggle, [a] all, [enter] confirm.
 
 SELECTED=()
 
@@ -145,43 +151,144 @@ if [ "$#" -gt 0 ]; then
     SELECTED+=("$arg")
   done
 else
-  say ""
-  printf "${BOLD}Which skill(s) do you want to install?${RESET}\n" > /dev/tty
-  i=1
-  for opt in "${AVAILABLE[@]}"; do
-    printf "  %d) %s\n" "$i" "$opt" > /dev/tty
-    i=$((i+1))
-  done
-  printf "${DIM}Multiple allowed — comma/space separated, ranges (1-3), or 'all'${RESET}\n" > /dev/tty
-  printf "Choice ${DIM}[1]${RESET}: " > /dev/tty
-  IFS= read -r raw_choice < "$PROMPT_FD" || raw_choice=""
-  raw_choice="${raw_choice:-1}"
-
-  # Normalize separators to spaces, expand ranges and "all"
-  normalized="$(printf '%s' "$raw_choice" | tr ',' ' ')"
-  if [ "$(printf '%s' "$normalized" | tr '[:upper:]' '[:lower:]')" = "all" ]; then
-    SELECTED=("${AVAILABLE[@]}")
-  else
-    for tok in $normalized; do
-      if [[ "$tok" =~ ^([0-9]+)-([0-9]+)$ ]]; then
-        start="${BASH_REMATCH[1]}"; end="${BASH_REMATCH[2]}"
-        if [ "$start" -gt "$end" ]; then tmp="$start"; start="$end"; end="$tmp"; fi
-        for ((n=start; n<=end; n++)); do
-          if [ "$n" -lt 1 ] || [ "$n" -gt "${#AVAILABLE[@]}" ]; then
-            err "Index out of range: $n"; exit 1
-          fi
-          SELECTED+=("${AVAILABLE[$((n-1))]}")
-        done
-      elif [[ "$tok" =~ ^[0-9]+$ ]]; then
-        if [ "$tok" -lt 1 ] || [ "$tok" -gt "${#AVAILABLE[@]}" ]; then
-          err "Index out of range: $tok"; exit 1
-        fi
-        SELECTED+=("${AVAILABLE[$((tok-1))]}")
-      else
-        SELECTED+=("$tok")
-      fi
-    done
+  # ------------------------------------------------------------------------
+  # Interactive arrow-key multi-select picker
+  # ------------------------------------------------------------------------
+  # Requires a real TTY. The `ask_choice` fallback covered the no-TTY case
+  # earlier (PROMPT_FD); for the multi-select we need bidirectional /dev/tty.
+  if [ ! -e /dev/tty ]; then
+    err "No interactive terminal available. Pass skill names as arguments:"
+    err "  curl ... | bash -s basics-blocks basics-models"
+    exit 1
   fi
+
+  PICKED=()
+
+  multi_select() {
+    local options=("$@")
+    local n=${#options[@]}
+    local i
+
+    # Selection state (parallel array of 0/1)
+    local sel=()
+    for ((i=0; i<n; i++)); do sel[i]=0; done
+    local cursor=0
+    local first_draw=1
+
+    # Hide the cursor, restore on any exit / interrupt
+    printf '\033[?25l' > /dev/tty
+    # shellcheck disable=SC2064
+    trap "printf '\033[?25h' > /dev/tty" EXIT INT TERM
+
+    local header_lines=4   # header (1) + blank (1) + items + footer/help (counts below)
+    local footer_lines=3   # selected count + help + blank
+    local total_lines=$((2 + n + footer_lines))
+
+    while true; do
+      if [ "$first_draw" -eq 1 ]; then
+        first_draw=0
+      else
+        # Jump back to the top of the rendered block to redraw in place.
+        printf '\033[%dA' "$total_lines" > /dev/tty
+      fi
+
+      # Header
+      printf "\r\033[2K  ${BOLD}${BLUE}┃${RESET} ${BOLD}Select skills to install${RESET}\n" > /dev/tty
+      printf "\r\033[2K  ${BOLD}${BLUE}┃${RESET}\n" > /dev/tty
+
+      # Items
+      local marker
+      for ((i=0; i<n; i++)); do
+        if [ "${sel[i]}" -eq 1 ]; then
+          marker="${GREEN}●${RESET}"
+        else
+          marker="${DIM}○${RESET}"
+        fi
+        if [ "$i" -eq "$cursor" ]; then
+          printf "\r\033[2K  ${BOLD}${BLUE}┃${RESET} ${BOLD}❯${RESET} %b  %s\n" "$marker" "${BOLD}${options[i]}${RESET}" > /dev/tty
+        else
+          printf "\r\033[2K  ${BOLD}${BLUE}┃${RESET}   %b  %s\n" "$marker" "${options[i]}" > /dev/tty
+        fi
+      done
+
+      # Footer (selection count + help)
+      local count=0
+      for ((i=0; i<n; i++)); do [ "${sel[i]}" -eq 1 ] && count=$((count+1)); done
+      printf "\r\033[2K  ${BOLD}${BLUE}┃${RESET}\n" > /dev/tty
+      printf "\r\033[2K  ${BOLD}${BLUE}┃${RESET} ${GREEN}%d${RESET}${DIM}/%d selected${RESET}\n" "$count" "$n" > /dev/tty
+      printf "\r\033[2K  ${DIM}↑/↓ move · space toggle · a all · enter confirm · q quit${RESET}\n" > /dev/tty
+
+      # Read a single key from the TTY
+      local key
+      IFS= read -rsn1 key < /dev/tty
+      case "$key" in
+        $'\033')
+          # Escape sequence — could be an arrow key (\033[A / \033[B) or bare ESC.
+          local b1="" b2=""
+          IFS= read -rsn1 -t 1 b1 < /dev/tty || b1=""
+          if [ -n "$b1" ]; then
+            IFS= read -rsn1 -t 1 b2 < /dev/tty || b2=""
+          fi
+          if [ "$b1" = "[" ]; then
+            case "$b2" in
+              A) [ "$cursor" -gt 0 ] && cursor=$((cursor-1)) ;;
+              B) [ "$cursor" -lt $((n-1)) ] && cursor=$((cursor+1)) ;;
+              H) cursor=0 ;;
+              F) cursor=$((n-1)) ;;
+            esac
+          else
+            # Bare ESC → quit
+            printf '\033[?25h' > /dev/tty
+            trap - EXIT INT TERM
+            say ""
+            err "Cancelled."
+            exit 130
+          fi
+          ;;
+        ' ')
+          sel[cursor]=$((1 - sel[cursor]))
+          ;;
+        a|A)
+          # Toggle all: if anything is unselected, select all; otherwise clear all.
+          local any_off=0
+          for ((i=0; i<n; i++)); do
+            [ "${sel[i]}" -eq 0 ] && any_off=1
+          done
+          if [ "$any_off" -eq 1 ]; then
+            for ((i=0; i<n; i++)); do sel[i]=1; done
+          else
+            for ((i=0; i<n; i++)); do sel[i]=0; done
+          fi
+          ;;
+        q|Q)
+          printf '\033[?25h' > /dev/tty
+          trap - EXIT INT TERM
+          say ""
+          err "Cancelled."
+          exit 130
+          ;;
+        '')
+          # Enter — confirm. If nothing was toggled, pick the highlighted row.
+          if [ "$count" -eq 0 ]; then
+            sel[cursor]=1
+            count=1
+          fi
+          break
+          ;;
+      esac
+    done
+
+    printf '\033[?25h' > /dev/tty
+    trap - EXIT INT TERM
+
+    PICKED=()
+    for ((i=0; i<n; i++)); do
+      [ "${sel[i]}" -eq 1 ] && PICKED+=("${options[i]}")
+    done
+  }
+
+  multi_select "${AVAILABLE[@]}"
+  SELECTED=("${PICKED[@]}")
 fi
 
 # Dedupe while preserving order
