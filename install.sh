@@ -3,7 +3,8 @@
 # Mortensen Skills installer
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/we-are-mortensen/skills/main/install.sh | bash
-#   curl -fsSL https://raw.githubusercontent.com/we-are-mortensen/skills/main/install.sh | bash -s <skill-name>
+#   curl -fsSL https://raw.githubusercontent.com/we-are-mortensen/skills/main/install.sh | bash -s <skill-name> [<skill-name>...]
+# Interactive picker accepts: "all", indexes "1,3", ranges "1-3", or skill names.
 #
 set -euo pipefail
 
@@ -126,31 +127,94 @@ if [ "${#AVAILABLE[@]}" -eq 0 ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# 2. Pick the skill
+# 2. Pick the skill(s)
 # ---------------------------------------------------------------------------
-SKILL_NAME="${1:-}"
-if [ -z "$SKILL_NAME" ]; then
+# Supports:
+#   - one or more skill names as positional args: bash install.sh basics-blocks basics-acf
+#   - interactive picker accepting:
+#       * "all"                  → install every available skill
+#       * "1,3,5" or "1 3 5"     → install those by index
+#       * "1-3"                  → range
+#       * "basics-blocks ..."    → install by name(s)
+#       * single number/name     → install just that one
+
+SELECTED=()
+
+if [ "$#" -gt 0 ]; then
+  for arg in "$@"; do
+    SELECTED+=("$arg")
+  done
+else
   say ""
-  SKILL_NAME="$(ask_choice "Which skill do you want to install?" 1 "${AVAILABLE[@]}")"
+  printf "${BOLD}Which skill(s) do you want to install?${RESET}\n" > /dev/tty
+  i=1
+  for opt in "${AVAILABLE[@]}"; do
+    printf "  %d) %s\n" "$i" "$opt" > /dev/tty
+    i=$((i+1))
+  done
+  printf "${DIM}Multiple allowed — comma/space separated, ranges (1-3), or 'all'${RESET}\n" > /dev/tty
+  printf "Choice ${DIM}[1]${RESET}: " > /dev/tty
+  IFS= read -r raw_choice < "$PROMPT_FD" || raw_choice=""
+  raw_choice="${raw_choice:-1}"
+
+  # Normalize separators to spaces, expand ranges and "all"
+  normalized="$(printf '%s' "$raw_choice" | tr ',' ' ')"
+  if [ "$(printf '%s' "$normalized" | tr '[:upper:]' '[:lower:]')" = "all" ]; then
+    SELECTED=("${AVAILABLE[@]}")
+  else
+    for tok in $normalized; do
+      if [[ "$tok" =~ ^([0-9]+)-([0-9]+)$ ]]; then
+        start="${BASH_REMATCH[1]}"; end="${BASH_REMATCH[2]}"
+        if [ "$start" -gt "$end" ]; then tmp="$start"; start="$end"; end="$tmp"; fi
+        for ((n=start; n<=end; n++)); do
+          if [ "$n" -lt 1 ] || [ "$n" -gt "${#AVAILABLE[@]}" ]; then
+            err "Index out of range: $n"; exit 1
+          fi
+          SELECTED+=("${AVAILABLE[$((n-1))]}")
+        done
+      elif [[ "$tok" =~ ^[0-9]+$ ]]; then
+        if [ "$tok" -lt 1 ] || [ "$tok" -gt "${#AVAILABLE[@]}" ]; then
+          err "Index out of range: $tok"; exit 1
+        fi
+        SELECTED+=("${AVAILABLE[$((tok-1))]}")
+      else
+        SELECTED+=("$tok")
+      fi
+    done
+  fi
 fi
 
-# Validate
-FOUND=0
-for s in "${AVAILABLE[@]}"; do
-  if [ "$s" = "$SKILL_NAME" ]; then FOUND=1; break; fi
+# Dedupe while preserving order
+DEDUP=()
+for s in "${SELECTED[@]}"; do
+  already=0
+  for d in "${DEDUP[@]}"; do
+    if [ "$d" = "$s" ]; then already=1; break; fi
+  done
+  [ "$already" -eq 0 ] && DEDUP+=("$s")
 done
-if [ "$FOUND" -ne 1 ]; then
-  err "Skill '$SKILL_NAME' not found. Available: ${AVAILABLE[*]}"
-  exit 1
-fi
+SELECTED=("${DEDUP[@]}")
 
-SKILL_SRC="$TMP_DIR/repo/$SKILL_NAME"
+# Validate every selected name
+for s in "${SELECTED[@]}"; do
+  found=0
+  for avail in "${AVAILABLE[@]}"; do
+    if [ "$avail" = "$s" ]; then found=1; break; fi
+  done
+  if [ "$found" -ne 1 ]; then
+    err "Skill '$s' not found. Available: ${AVAILABLE[*]}"
+    exit 1
+  fi
+done
+
+say ""
+ok "Selected: ${BOLD}${SELECTED[*]}${RESET}"
 
 # ---------------------------------------------------------------------------
-# 3. Global vs local
+# 3. Global vs local (asked once, applied to all selected skills)
 # ---------------------------------------------------------------------------
 say ""
-SCOPE="$(ask_choice "Where do you want to install it?" 2 \
+SCOPE="$(ask_choice "Where do you want to install them?" 2 \
   "Global  (~/.claude/skills/)  — available in every Claude Code session" \
   "Local   (./.claude/skills/)  — only in the current project (commit-friendly)"
 )"
@@ -161,29 +225,45 @@ case "$SCOPE" in
   *) err "Unknown scope"; exit 1 ;;
 esac
 
-DEST="$DEST_BASE/$SKILL_NAME"
-
-# ---------------------------------------------------------------------------
-# 4. Overwrite check
-# ---------------------------------------------------------------------------
-if [ -e "$DEST" ]; then
-  warn "$DEST already exists."
-  if ! confirm "Overwrite?" "Y"; then
-    say "Aborted."
-    exit 0
+# Ask once whether to overwrite existing installs (applies to all)
+OVERWRITE_ALL="ask"
+for s in "${SELECTED[@]}"; do
+  if [ -e "$DEST_BASE/$s" ]; then
+    if [ "$OVERWRITE_ALL" = "ask" ]; then
+      say ""
+      warn "One or more selected skills already exist in $DEST_BASE."
+      if confirm "Overwrite existing skills?" "Y"; then
+        OVERWRITE_ALL="yes"
+      else
+        OVERWRITE_ALL="no"
+      fi
+      break
+    fi
   fi
-  rm -rf "$DEST"
-fi
+done
 
 # ---------------------------------------------------------------------------
-# 5. Install
+# 4. Install each
 # ---------------------------------------------------------------------------
 mkdir -p "$DEST_BASE"
-cp -R "$SKILL_SRC" "$DEST"
+say ""
+for s in "${SELECTED[@]}"; do
+  SKILL_SRC="$TMP_DIR/repo/$s"
+  DEST="$DEST_BASE/$s"
+
+  if [ -e "$DEST" ]; then
+    if [ "$OVERWRITE_ALL" = "yes" ]; then
+      rm -rf "$DEST"
+    else
+      warn "Skipped ${BOLD}$s${RESET} (already exists)"
+      continue
+    fi
+  fi
+
+  cp -R "$SKILL_SRC" "$DEST"
+  ok "Installed ${BOLD}$s${RESET} (${SCOPE_LABEL}) → $DEST"
+done
 
 say ""
-ok "Installed ${BOLD}$SKILL_NAME${RESET} (${SCOPE_LABEL}) at:"
-say "  $DEST"
-say ""
-say "${DIM}Restart your Claude Code session (or run /reload) for the skill to be picked up.${RESET}"
+say "${DIM}Restart your Claude Code session (or run /reload) for the skills to be picked up.${RESET}"
 say ""
