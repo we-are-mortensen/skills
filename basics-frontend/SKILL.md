@@ -46,19 +46,22 @@ Frontend stack: **Tailwind CSS v4** (config in CSS, no `tailwind.config.js`), **
 @custom-variant hocus (&:hover, &:focus);
 @custom-variant group-hocus (.group:hover &, .group:focus &);
 
+/* common/ ships in the main bundle → import all-pages styles here.
+   components/ and blocks/ styles must NEVER be imported here —
+   push them per view with @pushOnce('styles', 'id') + @vite. */
 @import './common/global';
 /* Uncomment as needed:
 /* @import "./common/fonts"; */
 /* @import "./common/pages"; */
 /* @import "./common/text"; */
-/* @import "./components/buttons"; */
 ```
 
 CSS modules go in:
-- `resources/css/common/` — global styles
-- `resources/css/components/` — component styles
+- `resources/css/common/` — global, all-pages styles → **imported** in `app.css`
+- `resources/css/components/` — per-component styles → **pushed** via `@pushOnce('styles', 'id')`, never imported in `app.css`
+- `resources/css/blocks/` — per-block styles → **pushed** via `@pushOnce('styles', 'id')`, never imported in `app.css`
 
-Import them in `app.css`.
+See **Asset loading (`@pushOnce`)** below.
 
 ---
 
@@ -85,9 +88,10 @@ export default defineConfig({
         'resources/css/app.css',
         'resources/js/app.js',
         'resources/css/editor.css',
-        'resources/css/admin.css',
         'resources/js/editor.js',
-        'resources/js/debug.js',
+        ...globSync('resources/css/components/*.css'),
+        ...globSync('resources/css/blocks/*.css'),
+        ...globSync('resources/js/components/*.js'),
         ...globSync('resources/js/blocks/*.js'),
       ],
       refresh: true,
@@ -116,11 +120,49 @@ export default defineConfig({
 
 - `app.css` — main frontend styles
 - `app.js` — main JS (asset glob, header height)
-- `editor.css` — block editor styles (max-width 840px)
-- `admin.css` — admin panel styles
+- `editor.css` — block editor canvas styles. **No `@import 'tailwindcss'`**: `app.css` is
+  loaded into the canvas ahead of it (`app/setup.php`), and a second Tailwind import would
+  re-declare the default `:root` tokens and overwrite the theme's fonts and text scale.
+  Plain CSS only — see the `basics-blocks` skill for what belongs here (`.acf-block-preview`
+  rules, JS-driven layouts, content-width overrides)
 - `editor.js` — ACF Select2 HTML rendering filter
-- `debug.js` — dev-only grid/screen overlay (loaded via `@pushOnce` from the layout when `App::environment('development')`)
-- `resources/js/blocks/*.js` — block-specific JS (auto-globbed; loaded via `@pushOnce` from each block view, see `basics-blocks`)
+- `debug.js` — dev-only grid/screen overlay (pushed via `@pushOnce('scripts', 'debug')` from `debug/grid.blade.php` when `App::environment('development')`)
+- `resources/css/components/*.css`, `resources/css/blocks/*.css` — per-component / per-block CSS (auto-globbed; pushed via `@pushOnce('styles', 'id')`)
+- `resources/js/components/*.js` — per-component JS (auto-globbed; pushed via `@pushOnce('scripts', 'id')`)
+- `resources/js/blocks/*.js` — block-specific JS (auto-globbed; pushed via `@pushOnce('scripts', 'id')`, see `basics-blocks`)
+
+---
+
+## Asset loading (`@pushOnce`)
+
+The **global** layer ships in the main bundle; **component/block** assets load on demand from their view, so they only ship when that component/block renders.
+
+| Layer | Location | How it loads |
+|---|---|---|
+| CSS global | `resources/css/common/**` | `@import` in `app.css` |
+| JS global | `resources/js/app.js` | `@vite` in the layout `<head>` |
+| CSS per component | `resources/css/components/*.css` | `@pushOnce('styles', 'id')` + `@vite` in the view |
+| CSS per block | `resources/css/blocks/*.css` | `@pushOnce('styles', 'id')` + `@vite` in the view |
+| JS per component / block / dev tool | `resources/js/components/*.js`, `resources/js/blocks/*.js` | `@pushOnce('scripts', 'id')` + `@vite` in the view |
+
+Rules:
+- **Never** `@import` `components/**` or `blocks/**` into `app.css`, and never import them in `app.js`.
+- Name assets **1:1** with the view/block slug: `basics-block.blade.php` → `blocks/basics-block.css` + `blocks/basics-block.js`.
+- The `@pushOnce` id de-duplicates when the same component renders many times on a page.
+
+Example (in a component view):
+
+```blade
+@pushOnce('styles', 'posts-carousel')
+  @vite('resources/css/components/posts-carousel.css')
+@endpushOnce
+
+@pushOnce('scripts', 'posts-carousel')
+  @vite('resources/js/components/posts-carousel.js')
+@endpushOnce
+```
+
+The layout `layouts/app.blade.php` renders two stacks: `@stack('styles')` in the `<head>` (CSS is render-blocking → in head avoids FOUC; safe because the content view renders before the layout in Blade), and `@stack('scripts')` before the footer (all JS — components, blocks, dev tools).
 
 ---
 
@@ -308,19 +350,20 @@ Alpine is a common choice for lightweight interactivity. When a project uses Alp
 
 ## Workflow checklists
 
-### Add a JavaScript component (view-independent)
+### Add a JavaScript component
 
-1. Create file in `resources/js/components/your-component.js`
-2. Export default function or class
-3. Import in `app.js`:
-   - Directly if always needed
-   - With `await import()` if conditional (preferred)
+1. Create file in `resources/js/components/your-component.js` and export a default function/class.
+2. Load it based on scope:
+   - **View-scoped** (only on pages with a specific component) → push from that view: `@pushOnce('scripts', 'your-component')` + `@vite('resources/js/components/your-component.js')`. Preferred — ships only where needed.
+   - **Global / view-independent** → import in `app.js` (directly, or `await import()` behind a `document.querySelector` guard).
 
 ### Add CSS styles
 
-1. Create file in `resources/css/common/` (global) or `resources/css/components/` (component)
-2. Import in `app.css`
-3. Use Tailwind classes or custom CSS
+1. Pick the layer:
+   - **Global, all-pages** → `resources/css/common/your-file.css`, then `@import './common/your-file';` in `app.css`.
+   - **Per component** → `resources/css/components/your-component.css`, pushed from the view: `@pushOnce('styles', 'your-component')` + `@vite(...)`. **Do not** import in `app.css`.
+   - **Per block** → `resources/css/blocks/your-block.css`, pushed from the block view (see `basics-blocks`).
+2. Use Tailwind classes or custom CSS.
 
 ### Create a menu walker
 

@@ -40,9 +40,8 @@ Located at `app/Base/WordpressAdminTweaks.php`, auto-instantiated. Provides:
 ## Setup (`app/setup.php`)
 
 - **JS variable injection** — `window.<theme-slug>` global object in `wp_footer` (text-domain-named)
-- **Editor styles** — injects `editor.css` into the block editor
+- **Editor styles** — injects `app.css` and then `editor.css` into the block editor canvas (previews need the real front-end styles; see the `basics-blocks` skill)
 - **Editor scripts** — injects `editor.js` with proper dependencies
-- **Admin styles** — enqueues `admin.css`
 - **Generated theme.json** — redirects `theme.json` to the Vite-generated version
 - **Theme supports** — `title-tag`, `post-thumbnails`, `responsive-embeds`, HTML5, `customize-selective-refresh-widgets`
 - **Disabled** — `block-templates` (FSE), `core-block-patterns`
