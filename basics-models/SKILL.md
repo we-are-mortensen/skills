@@ -165,6 +165,16 @@ This automatically:
 - Adds a submenu link under each CPT's admin menu
 - Highlights the correct menu when editing the archive page
 
+### Edge case — admin screens answer true to `is_post_type_archive()`
+
+WordPress parses query vars from admin URLs too, so `edit.php?post_type=<cpt>` makes
+`is_post_type_archive()` return **true** in the admin. There is no global post there, so
+`get_post_type()` is `false` and `get_post_type_object(false)` returns `null`. Any hook
+that branches on `is_post_type_archive()` — the admin-bar links above, for instance —
+must be gated with `! is_admin()` and null-check the post type object, or the CPT list
+table dies with *"Attempt to read property … on null"* (which surfaces as a confusing
+"headers already sent" fatal, because Acorn can no longer render its error page).
+
 ### Edge case — empty CPT archive
 
 `getAbstractArchivePage()` looks up the archive page via `get_post_type()`. On an archive with **zero published entries**, `$GLOBALS['post']` is never set and `get_post_type()` returns `false`. The helper falls back to `get_query_var('post_type')`:
