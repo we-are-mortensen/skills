@@ -131,6 +131,16 @@ export default defineConfig({
 - `resources/js/components/*.js` — per-component JS (auto-globbed; pushed via `@pushOnce('scripts', 'id')`)
 - `resources/js/blocks/*.js` — block-specific JS (auto-globbed; pushed via `@pushOnce('scripts', 'id')`, see `basics-blocks`)
 
+### Testing on a phone (`herd share`)
+
+- Run `bun run build` first and stop `bun run dev`: while the dev server runs, `@vite` points
+  at it on the local machine and the phone gets no CSS/JS.
+- Run `herd share` from the **project root**, not `web/` (from `web/` it shares `web.test` → 404).
+- `config/environments/development.php` swaps `WP_HOME` / `WP_SITEURL` / `WP_CONTENT_URL` to
+  the Expose address (read from `X-Original-Host` / `X-Forwarded-Host`, since Expose rewrites
+  `Host` to the local site) and forces `HTTPS`. Absolute `.test` URLs stored in the database
+  (images in `post_content`, custom menu links) are not rewritten.
+
 ---
 
 ## Asset loading (`@pushOnce`)
@@ -225,8 +235,8 @@ Use `@props` for parameters and `$attributes->merge()` for HTML attributes:
 ```blade
 @props(['size' => 'default', 'href' => '#', 'target' => '_self'])
 
-<a href="{{ $href }}" target="{{ $target }}" {{ $attributes->merge(['class' => 'btn']) }}>
-  {{ $slot }}
+<a href="{{ $href }}" target="{{ $target }}" {!! $attributes->merge(['class' => 'btn']) !!}>
+  {!! $slot !!}
 </a>
 ```
 
