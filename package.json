@@ -14,6 +14,7 @@
     "basics-acf",
     "basics-admin",
     "basics-frontend",
+    "basics-deploy",
     "README.md"
   ],
   "engines": {

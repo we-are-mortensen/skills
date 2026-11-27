@@ -114,7 +114,7 @@ class YourBlock extends AbstractBlock
 ## How AbstractBlock works
 
 1. **Field group wrapper** — the `fields()` method is `final`. It creates a `Builder` and calls your `blockFields()`. **Never call `$fields->build()` yourself, and don't add an accordion** — the Expanded Editor already puts the fields on a panel headed by the block name.
-2. **ACF Blocks V3** — `$blockVersion` / `$apiVersion` are 3, and `$autoInlineEditing` / `$expandedEditorButtons` are on. See [ACF Blocks V3 and the editor canvas](#acf-blocks-v3-and-the-editor-canvas).
+2. **ACF Blocks V3** — `$blockVersion` / `$apiVersion` are 3, `$autoInlineEditing` / `$expandedEditorButtons` are on, and `$hideFieldsInSidebar` keeps the fields out of the block sidebar. See [ACF Blocks V3 and the editor canvas](#acf-blocks-v3-and-the-editor-canvas).
 3. **Preview image system** — `render()` shows the image in `resources/images/block-previews/{slug}.{jpg,jpeg,png,gif,webp}` only for the **block inserter**, recognised by the `is_example` flag in `$example`. Everywhere else — including the editor canvas — the real view renders.
 4. **Empty-preview placeholder** — if the view returns nothing at all in preview, `render()` substitutes a labelled `.acf-block-empty-preview` box so the block can still be selected and deleted in the canvas.
 5. **Asset loading** — if your block defines an `assets($block)` method, it's auto-enqueued via `enqueue_block_assets` on the frontend (not admin).
@@ -171,8 +171,9 @@ Since WordPress 7.1 the editor canvas is always an iframe, and ACF answers that 
 forcing every block into **preview** mode: the old in-canvas edit form is gone for good.
 Blocks are therefore registered as **V3**, which brings back editing through inline
 editing (type straight over the preview) and the Expanded Editor (a toolbar/sidebar
-button opening the full field form). `AbstractBlock` sets all of it up; what follows is
-what a block author still has to get right.
+button opening the full field form). The block sidebar does **not** repeat the fields:
+`$hideFieldsInSidebar` is on, so they are only edited in place and in the Expanded Editor.
+`AbstractBlock` sets all of it up; what follows is what a block author still has to get right.
 
 ### The canvas renders the real view
 
@@ -211,8 +212,26 @@ or `['toolbar']` / `['sidebar']` to narrow it down).
 `render_template` to the block's class name. ACF only runs its inline-editing pass when
 that template is a real file, so it silently skips it — no error, the Expanded Editor keeps
 working, and typing on the page just stops. **Run `wp acorn acf:clear` on any site people
-edit.** (`AbstractBlock::toJson()` carries the two settings into the JSON so the Expanded
+edit.** (`AbstractBlock::toJson()` carries the V3 settings into the JSON so the Expanded
 Editor at least survives a cached build.)
+
+### Preloaded previews and the empty `align` setting
+
+ACF renders every block's preview into the editor page while it loads and keys each one
+by a hash of the block's attributes; the editor looks the block up by that hash and only
+falls back to an `acf/ajax/fetch-block` request when it misses. In the editor ACF copies
+every block type setting that's missing from a block's attributes into them, so
+acf-composer's default `$align = ''` turns into `align: ''` and lands in the hash — while
+PHP drops empty strings before hashing. The keys never match, and **opening a page fires
+one admin-ajax request per block** (80 blocks → 80 requests, each booting WordPress), which
+is enough to time out a small server and make the editor hang.
+
+`GutenbergBlocksConfig::fix_block_preload_hash()` unsets the empty `align` on
+`acf/register_block_type_args`, so nothing is copied and the hashes match. Don't remove it,
+and don't set `$align = ''` back on a block expecting it to mean "no alignment" — leaving
+the property alone already does that. To check it, open a page with several blocks and
+watch admin-ajax: loading the editor should fire no `acf/ajax/fetch-block` at all; one per
+block means the preload is missing again.
 
 ### Editor styles
 
@@ -271,7 +290,7 @@ Blocks must be authorized in **two** places:
     @foreach($items as $item)
       <div>
         @if(!empty($item['item_title']))
-          <h3>{{ $item['item_title'] }}</h3>
+          <h3>{!! $item['item_title'] !!}</h3>
         @endif
         @if(!empty($item['item_text']))
           <div>{!! $item['item_text'] !!}</div>
@@ -286,7 +305,7 @@ Blocks must be authorized in **two** places:
 **Class attribute rule**: always use `$attributes->merge(['class' => '...'])` on the root element. **Never** put a separate `class="..."` attribute alongside `{!! $attributes !!}` — `$attributes` generates its own `class` attribute and HTML ignores duplicates.
 
 When converting static HTML mockups to CMS-driven blocks:
-- Replace all hardcoded content with Blade variables (`{{ $variable }}` or `{!! $variable !!}`)
+- Replace all hardcoded content with Blade variables: `{!! $variable !!}` for visible content, `{{ $variable }}` only inside HTML attributes (see `.claude/rules/blade-views.md`)
 - Use `@if(!empty($variable))` for optional fields
 - Use `@foreach($items as $item)` for repeaters/arrays
 - Remove ALL test/placeholder content from mockups

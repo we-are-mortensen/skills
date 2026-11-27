@@ -12,6 +12,7 @@ Colección oficial de **Agent Skills** de [Mortensen](https://mortensen.cat) par
 | [`basics-acf`](./basics-acf) | Workflow para field groups ACF, options pages y patrón de bloques globales en `basics`. |
 | [`basics-admin`](./basics-admin) | Admin tweaks, hooks, View Composers, REST API, comandos WP-CLI y SMTP/email en `basics`. |
 | [`basics-frontend`](./basics-frontend) | Tailwind v4, Vite, JS, Blade atomic components, menu walkers y Alpine en `basics`. |
+| [`basics-deploy`](./basics-deploy) | Convenciones de git (sin co-autor IA), `install.sh` y deploy a staging/producción en `basics`. |
 
 ---
 

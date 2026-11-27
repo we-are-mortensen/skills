@@ -63,6 +63,19 @@ CSS modules go in:
 
 See **Asset loading (`@pushOnce`)** below.
 
+### Header height & WP admin bar (`common/global.css`)
+
+Logged-in users see the WP admin bar, which pushes `<html>` down (32px, 46px at ≤782px;
+below 600px it scrolls away with the page). Never hardcode `32px` — use the variables:
+
+- `--header-height` — set by `app.js` from the `<header>`'s height
+- `--admin-bar-height` — space the bar takes (0 when there's no bar)
+- `--admin-bar-offset` — where sticky/fixed elements start (0 once the bar scrolls away)
+
+`.admin-bar header.top-0` already gets `top: var(--admin-bar-offset)`, and
+`.min-h-custom-screen` is `100vh` minus header and admin bar. For any other sticky/fixed
+element use `top: var(--admin-bar-offset)`; for full-screen heights subtract `--admin-bar-height`.
+
 ---
 
 ## Vite
